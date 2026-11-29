@@ -127,6 +127,20 @@ export function AppProvider({ children }) {
     return nuevo;
   }
 
+  // porcentajes: [{ codusuario, porcentaje }] — [] vuelve a partes iguales
+  async function updatePorcentajes(porcentajes) {
+    await api.updatePorcentajes(porcentajes);
+    const map = new Map(porcentajes.map((p) => [p.codusuario, p.porcentaje]));
+    setUsers((prev) => prev.map((u) => ({ ...u, porcentaje: map.get(u.codusuario) ?? null })));
+  }
+
+  async function updatePresupuesto(codconcepto, presupuesto) {
+    const { presupuesto: valor } = await api.updatePresupuesto(codconcepto, presupuesto);
+    setConcepts((prev) =>
+      prev.map((c) => c.codconcepto === codconcepto ? { ...c, presupuesto: valor } : c)
+    );
+  }
+
   return (
     <AppContext.Provider
       value={{
@@ -148,6 +162,8 @@ export function AppProvider({ children }) {
         addConcepto,
         addSubconcepto,
         addUsuario,
+        updatePresupuesto,
+        updatePorcentajes,
       }}
     >
       {children}

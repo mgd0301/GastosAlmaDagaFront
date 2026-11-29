@@ -51,4 +51,6 @@ export const api = {
   addConcepto:    (data)              => request('/conceptos',                          { method: 'POST', body: JSON.stringify(data) }),
   addSubconcepto: (codconcepto, data) => request(`/conceptos/${codconcepto}/subconceptos`, { method: 'POST', body: JSON.stringify(data) }),
   addUsuario:     (data)              => request('/usuarios',                           { method: 'POST', body: JSON.stringify(data) }),
+  updatePorcentajes: (porcentajes) => request('/usuarios/porcentajes', { method: 'PUT', body: JSON.stringify({ porcentajes }) }),
+  updatePresupuesto: (codconcepto, presupuesto) => request(`/conceptos/${codconcepto}/presupuesto`, { method: 'PATCH', body: JSON.stringify({ presupuesto }) }),
 };

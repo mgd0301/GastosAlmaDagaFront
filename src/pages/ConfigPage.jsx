@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { useApp } from '../context/AppContext';
+import { getReparto } from '../utils/reparto';
 
 const fadeUp = keyframes`
   from { opacity: 0; transform: translateY(12px); }
@@ -262,15 +263,21 @@ const Toast = styled.div`
   white-space: nowrap;
 `;
 
+function fmtPesos(n) {
+  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 }).format(n);
+}
+
 const ICONOS = ['🛒','🚗','🏥','🎬','🏠','👕','📚','💰','🍕','☕','✈️','🎮','💊','🐶','🌿','🎵','📱','🏋️','🎓','💻','🛠️','🎁'];
 
 export default function ConfigPage() {
-  const { concepts, subconcepts, users, addConcepto, addSubconcepto, addUsuario } = useApp();
+  const { concepts, subconcepts, users, addConcepto, addSubconcepto, addUsuario, updatePresupuesto, updatePorcentajes } = useApp();
 
   // Conceptos
   const [openConcept,  setOpenConcept]  = useState(null);
   const [subForm,      setSubForm]      = useState({});   // codconcepto → texto
   const [savingSub,    setSavingSub]    = useState(null);
+  const [presForm,     setPresForm]     = useState({});   // codconcepto → texto del presupuesto
+  const [savingPres,   setSavingPres]   = useState(null);
   const [showAddCon,   setShowAddCon]   = useState(false);
   const [newConNombre, setNewConNombre] = useState('');
   const [newConIcono,  setNewConIcono]  = useState('💰');
@@ -280,6 +287,17 @@ export default function ConfigPage() {
   const [showAddUser, setShowAddUser] = useState(false);
   const [newUser,     setNewUser]     = useState({ nombre: '', username: '', password: '', avatar: '' });
   const [savingUser,  setSavingUser]  = useState(false);
+
+  // Reparto de gastos (%): null = mostrar lo guardado
+  const [pctForm,    setPctForm]    = useState(null);   // codusuario → texto
+  const [savingPct,  setSavingPct]  = useState(false);
+  const reparto = getReparto(users);
+  const pctValues = pctForm ?? Object.fromEntries(
+    users.map((u) => [u.codusuario, reparto.custom ? String(Number(u.porcentaje)) : ''])
+  );
+  const pctSum = users.reduce((s, u) => s + (Number(pctValues[u.codusuario]) || 0), 0);
+  const pctComplete = users.every((u) => pctValues[u.codusuario] !== '' && pctValues[u.codusuario] != null);
+  const pctValid = pctComplete && Math.abs(pctSum - 100) < 0.01;
 
   const [toast, setToast] = useState(null);
 
@@ -302,6 +320,50 @@ export default function ConfigPage() {
       showToast(err.message, true);
     } finally {
       setSavingSub(null);
+    }
+  }
+
+  // ---- Reparto de gastos ----
+  function handlePctChange(codusuario, value) {
+    const next = { ...pctValues, [codusuario]: value };
+    // Con 2 usuarios, el otro se completa solo
+    if (users.length === 2 && value !== '' && Number(value) >= 0 && Number(value) <= 100) {
+      const other = users.find((u) => u.codusuario !== codusuario);
+      next[other.codusuario] = String(Math.round((100 - Number(value)) * 100) / 100);
+    }
+    setPctForm(next);
+  }
+
+  async function handleSavePct(e, iguales = false) {
+    e.preventDefault();
+    setSavingPct(true);
+    try {
+      await updatePorcentajes(
+        iguales ? [] : users.map((u) => ({ codusuario: u.codusuario, porcentaje: Number(pctValues[u.codusuario]) }))
+      );
+      setPctForm(null);
+      showToast(iguales ? 'Reparto en partes iguales' : 'Reparto guardado');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setSavingPct(false);
+    }
+  }
+
+  // ---- Presupuesto mensual (vacío = sin presupuesto) ----
+  async function handleSavePresupuesto(e, c) {
+    e.preventDefault();
+    const texto = presForm[c.codconcepto] ?? (c.presupuesto ? String(Number(c.presupuesto)) : '');
+    const valor = texto.trim() === '' ? null : Number(texto);
+    setSavingPres(c.codconcepto);
+    try {
+      await updatePresupuesto(c.codconcepto, valor);
+      setPresForm((f) => { const rest = { ...f }; delete rest[c.codconcepto]; return rest; });
+      showToast(valor === null ? 'Presupuesto quitado' : 'Presupuesto guardado');
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setSavingPres(null);
     }
   }
 
@@ -362,12 +424,27 @@ export default function ConfigPage() {
                 <ConceptHeader onClick={() => setOpenConcept(isOpen ? null : c.codconcepto)}>
                   <ConceptIcon>{c.icono || '💰'}</ConceptIcon>
                   <ConceptName>{c.nombre}</ConceptName>
+                  {c.presupuesto && <SubCount>{fmtPesos(c.presupuesto)}/mes</SubCount>}
                   <SubCount>{subs.length} sub</SubCount>
                   <Chevron $open={isOpen}>›</Chevron>
                 </ConceptHeader>
 
                 {isOpen && (
                   <SubList>
+                    <InlineForm onSubmit={(e) => handleSavePresupuesto(e, c)} style={{ marginTop: 0, marginBottom: 8 }}>
+                      <InlineInput
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        placeholder="Presupuesto mensual (vacío = sin tope)"
+                        value={presForm[c.codconcepto] ?? (c.presupuesto ? String(Number(c.presupuesto)) : '')}
+                        onChange={(ev) => setPresForm((f) => ({ ...f, [c.codconcepto]: ev.target.value }))}
+                      />
+                      <InlineBtn type="submit" disabled={savingPres === c.codconcepto}>
+                        {savingPres === c.codconcepto ? '...' : 'Guardar'}
+                      </InlineBtn>
+                    </InlineForm>
+
                     {subs.map((s) => <SubChip key={s.codsubconcepto}>{s.nombre}</SubChip>)}
 
                     <InlineForm onSubmit={(e) => handleAddSub(e, c.codconcepto)}>
@@ -504,6 +581,56 @@ export default function ConfigPage() {
           </AddCard>
         )}
       </Section>
+
+      {/* ===== REPARTO DE GASTOS ===== */}
+      {users.length >= 2 && (
+        <Section>
+          <SectionTitle>Reparto de gastos</SectionTitle>
+          <AddCard style={{ marginTop: 0 }}>
+            <form onSubmit={handleSavePct}>
+              <TipText style={{ marginBottom: 12, color: '#8B8FA8' }}>
+                Qué porcentaje de los gastos le toca a cada uno. Stats te avisa si alguien se aleja de su parte.
+                {!reparto.custom && ' Ahora: partes iguales.'}
+              </TipText>
+              {users.map((u) => (
+                <div key={u.codusuario} style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                  <UserAvatar>{u.avatar || u.nombre.slice(0,2).toUpperCase()}</UserAvatar>
+                  <UserName style={{ flex: 1 }}>{u.nombre.split(' ')[0]}</UserName>
+                  <InlineInput
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max="100"
+                    placeholder={String(Math.round(100 / users.length))}
+                    value={pctValues[u.codusuario] ?? ''}
+                    onChange={(e) => handlePctChange(u.codusuario, e.target.value)}
+                    style={{ flex: '0 0 90px', textAlign: 'right' }}
+                  />
+                  <span style={{ fontWeight: 700, color: '#8B8FA8' }}>%</span>
+                </div>
+              ))}
+              <UserSub style={{ margin: '4px 0 12px', color: pctComplete && !pctValid ? '#FF5B5B' : undefined }}>
+                Suma: {Math.round(pctSum * 100) / 100}%{pctComplete && !pctValid && ' — tiene que dar 100%'}
+              </UserSub>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <FullBtn type="submit" disabled={!pctValid || savingPct || pctForm === null}>
+                  {savingPct ? 'Guardando...' : 'Guardar reparto'}
+                </FullBtn>
+                {reparto.custom && (
+                  <FullBtn
+                    type="button"
+                    disabled={savingPct}
+                    onClick={(e) => handleSavePct(e, true)}
+                    style={{ background: 'transparent', color: '#8B8FA8', boxShadow: 'none', border: '2px solid #E4E6F1' }}
+                  >
+                    Partes iguales
+                  </FullBtn>
+                )}
+              </div>
+            </form>
+          </AddCard>
+        </Section>
+      )}
 
       {toast && <Toast $err={toast.err}>{toast.err ? '❌' : '✅'} {toast.msg}</Toast>}
     </Page>

@@ -1,4 +1,5 @@
 import styled from 'styled-components';
+import { IS_DESKTOP } from '../utils/device';
 
 const Nav = styled.nav`
   position: fixed;
@@ -48,10 +49,16 @@ const Icon = styled.span`
   line-height: 1;
 `;
 
+const Shortcut = styled.span`
+  opacity: 0.7;
+  font-weight: 500;
+`;
+
+// shortcut: tecla de atajo (ver SHORTCUTS en App.jsx), solo se muestra en PC
 const items = [
-  { key: 'list',    icon: '📋', label: 'Gastos'  },
-  { key: 'add',     icon: '➕', label: 'Agregar' },
-  { key: 'stats',   icon: '📊', label: 'Stats'   },
+  { key: 'list',    icon: '📋', label: 'Gastos',  shortcut: 'F1' },
+  { key: 'add',     icon: '➕', label: 'Agregar', shortcut: '+'  },
+  { key: 'stats',   icon: '📊', label: 'Stats',   shortcut: 'F2' },
   { key: 'config',  icon: '⚙️', label: 'Config'  },
   { key: 'profile', icon: '👤', label: 'Perfil'  },
 ];
@@ -66,7 +73,10 @@ export default function BottomNav({ active, onChange }) {
           onClick={() => onChange(item.key)}
         >
           <Icon>{item.icon}</Icon>
-          {item.label}
+          <span>
+            {item.label}
+            {IS_DESKTOP && item.shortcut && <Shortcut> ({item.shortcut})</Shortcut>}
+          </span>
         </NavItem>
       ))}
     </Nav>

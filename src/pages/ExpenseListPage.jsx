@@ -725,7 +725,7 @@ export default function ExpenseListPage() {
                 value={editValue}
                 onChange={e => { setEditValue(e.target.value); setEditError(null); }}
                 onFocus={e => e.target.select()}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmEdit(expense.codgasto); } if (e.key === 'Escape') cancelEdit(); }}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmEdit(expense.codgasto); } if (e.key === 'Escape') { e.stopPropagation(); cancelEdit(); } }}
                 autoFocus
                 min="0"
               />

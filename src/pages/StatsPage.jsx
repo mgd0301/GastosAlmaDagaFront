@@ -8,6 +8,7 @@ import {
 import { isInARPeriod } from '../utils/dates';
 import { es } from 'date-fns/locale';
 import { useApp } from '../context/AppContext';
+import { getReparto } from '../utils/reparto';
 
 const fadeUp = keyframes`from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}`;
 
@@ -215,6 +216,70 @@ const SelectedBadge = styled.div`
   margin-bottom: 12px;
 `;
 
+/* ── Balance entre usuarios ── */
+const BalanceMain = styled.div`
+  font-size: 15px;
+  font-weight: 700;
+  color: ${({ theme }) => theme.colors.text};
+  margin-bottom: 10px;
+`;
+
+const BalanceRow = styled.div`
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 6px 0;
+  border-top: 1px solid ${({ theme }) => theme.colors.border};
+  color: ${({ theme }) => theme.colors.textMuted};
+`;
+
+const BalanceDiff = styled.span`
+  font-weight: 700;
+  color: ${({ $pos, theme }) => $pos ? theme.colors.secondary : theme.colors.danger};
+`;
+
+const Alert = styled.div`
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: rgba(108,99,255,0.08);
+  border: 1.5px solid rgba(108,99,255,0.25);
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: 12px 14px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: ${({ theme }) => theme.colors.text};
+`;
+
+// El reparto es una referencia, no una regla exacta (puntos de diferencia entre % real y % acordado):
+const DESVIO_OK    = 5;   // hasta acá se considera "van bien"
+const DESVIO_AVISO = 15;  // desde acá se muestra el aviso arriba
+
+function fmtPct(n) {
+  return `${Math.round(n)}%`;
+}
+
+// Monto aproximado: redondea a miles (o a cientos si es chico)
+function fmtAprox(n) {
+  const paso = n >= 10000 ? 1000 : 100;
+  return fmt(Math.round(n / paso) * paso);
+}
+
+const BudgetDetail = styled.div`
+  font-size: 11px;
+  color: ${({ $color, theme }) => $color || theme.colors.textMuted};
+  margin-top: 4px;
+  font-weight: 600;
+`;
+
+// Verde hasta 80%, amarillo hasta 100%, rojo si se pasa
+function budgetColor(pct) {
+  if (pct > 100) return '#FF5B5B';
+  if (pct >= 80) return '#FFB800';
+  return '#00C896';
+}
+
 const USER_COLORS = ['#6C63FF','#DC2626','#16A34A','#EA580C','#06B6D4','#9333EA','#CA8A04'];
 const CAT_COLORS  = ['#6C63FF','#00C896','#FFB800','#FF5B5B','#06B6D4','#9333EA','#EA580C','#16A34A'];
 
@@ -297,6 +362,33 @@ export default function StatsPage() {
       .sort((a, b) => b.total - a.total),
   [concepts, selExpenses]);
 
+  // Balance según el reparto configurado (o partes iguales)
+  const balance = useMemo(() => {
+    if (users.length < 2 || selected.total === 0) return null;
+    const { custom, pcts } = getReparto(users);
+    const rows = users.map(u => {
+      const paid   = selExpenses.filter(e => e.codusuario === u.codusuario).reduce((s, e) => s + Number(e.importe), 0);
+      const target = pcts.get(u.codusuario);
+      const real   = (paid / selected.total) * 100;
+      return { ...u, paid, target, real, diff: paid - selected.total * target / 100 };
+    }).sort((a, b) => b.diff - a.diff);
+    const desvio = Math.max(...rows.map(r => Math.abs(r.real - r.target)));
+    return { custom, rows, enRango: desvio <= DESVIO_OK, desbalanceado: desvio >= DESVIO_AVISO };
+  }, [users, selExpenses, selected.total]);
+
+  // Presupuesto: solo tiene sentido por mes
+  const budgets = useMemo(() => {
+    if (mode !== 'month') return [];
+    return concepts
+      .filter(c => Number(c.presupuesto) > 0)
+      .map(c => {
+        const spent = selExpenses.filter(e => e.codconcepto === c.codconcepto).reduce((s, e) => s + Number(e.importe), 0);
+        const limit = Number(c.presupuesto);
+        return { ...c, spent, limit, pct: (spent / limit) * 100 };
+      })
+      .sort((a, b) => b.pct - a.pct);
+  }, [mode, concepts, selExpenses]);
+
   const maxUser = Math.max(...byUser.map(u => u.total), 1);
   const maxCat  = Math.max(...byCat.map(c => c.total), 1);
 
@@ -335,6 +427,21 @@ export default function StatsPage() {
         )}
       </TotalCard>
 
+      {/* Aviso: alguien se alejó de su porcentaje */}
+      {balance?.desbalanceado && (() => {
+        const top = balance.rows[0];
+        const bottom = balance.rows[balance.rows.length - 1];
+        return (
+          <Alert>
+            <span style={{ fontSize: 20 }}>💡</span>
+            <div>
+              {selectedLabel}, {top.nombre.split(' ')[0]} viene poniendo el <strong>{fmtPct(top.real)}</strong> de los gastos (lo acordado es {fmtPct(top.target)}).
+              {' '}Para equilibrar, {bottom.nombre.split(' ')[0]} podría poner unos <strong>{fmtAprox(top.diff)}</strong>.
+            </div>
+          </Alert>
+        );
+      })()}
+
       {/* Gráfico de tendencia — clickeable */}
       <Section>
         <SectionTitle>
@@ -368,6 +475,62 @@ export default function StatsPage() {
         <SelectedBadge>
           📅 Viendo: {selectedLabel}
         </SelectedBadge>
+      )}
+
+      {/* Balance entre usuarios */}
+      {balance && (
+        <Section>
+          <SectionTitle>Balance · {balance.custom
+            ? balance.rows.map(u => `${u.nombre.split(' ')[0]} ${fmtPct(u.target)}`).join(' / ')
+            : 'partes iguales'}</SectionTitle>
+          <Card>
+            <BalanceMain>
+              {(() => {
+                const bottom = balance.rows[balance.rows.length - 1];
+                if (balance.enRango) return '🤝 Van bien, cerca de lo acordado';
+                return `⚖️ Para equilibrar, ${bottom.nombre.split(' ')[0]} podría poner unos ${fmtAprox(Math.abs(bottom.diff))}`;
+              })()}
+            </BalanceMain>
+            {balance.rows.map(u => (
+              <BalanceRow key={u.codusuario}>
+                <span>
+                  {u.nombre.split(' ')[0]} puso {fmt(u.paid)} · <strong>{fmtPct(u.real)}</strong> (le toca {fmtPct(u.target)})
+                </span>
+                <BalanceDiff $pos={u.diff >= 0}>
+                  {Math.abs(u.diff) < 1 ? '—' : `${u.diff > 0 ? '+' : '−'}${fmt(Math.abs(u.diff))}`}
+                </BalanceDiff>
+              </BalanceRow>
+            ))}
+          </Card>
+        </Section>
+      )}
+
+      {/* Presupuesto del mes */}
+      {budgets.length > 0 && (
+        <Section>
+          <SectionTitle>Presupuesto del mes</SectionTitle>
+          <Card>
+            {budgets.map(b => {
+              const color = budgetColor(b.pct);
+              return (
+                <HBar key={b.codconcepto}>
+                  <HBarHeader>
+                    <HBarName><span>{b.icono || '💰'}</span>{b.nombre}</HBarName>
+                    <HBarAmount>{fmt(b.spent)} <HBarPct>/ {fmt(b.limit)}</HBarPct></HBarAmount>
+                  </HBarHeader>
+                  <HBarTrack>
+                    <HBarFill $pct={Math.min(b.pct, 100)} $color={color} />
+                  </HBarTrack>
+                  <BudgetDetail $color={b.pct >= 80 ? color : undefined}>
+                    {b.pct > 100
+                      ? `Te pasaste ${fmt(b.spent - b.limit)} (${b.pct.toFixed(0)}%)`
+                      : `${b.pct.toFixed(0)}% usado${selected.current ? ` · quedan ${fmt(b.limit - b.spent)}` : ''}`}
+                  </BudgetDetail>
+                </HBar>
+              );
+            })}
+          </Card>
+        </Section>
       )}
 
       {/* Por usuario */}

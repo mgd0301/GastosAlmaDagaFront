@@ -4,6 +4,7 @@ import styled, { keyframes, css } from 'styled-components';
 import { useApp } from '../context/AppContext';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { parseVoiceInput } from '../utils/speechParser';
+import { IS_DESKTOP } from '../utils/device';
 
 const fadeUp = keyframes`
   from { opacity: 0; transform: translateY(16px); }
@@ -314,6 +315,21 @@ export default function AddExpensePage() {
 
   const isValid = codconcepto && importe && parseFloat(importe) > 0;
 
+  // PC: Enter avanza al siguiente campo habilitado hasta llegar a "Registrar".
+  // Si el botón todavía está deshabilitado, vuelve al primer obligatorio vacío.
+  function handleFormKeyDown(e) {
+    if (!IS_DESKTOP || e.key !== 'Enter' || e.target.type === 'submit') return;
+    e.preventDefault();
+
+    const controls = Array.from(e.currentTarget.elements).filter((el) => !el.disabled);
+    const next = controls[controls.indexOf(e.target) + 1];
+    if (next) {
+      next.focus();
+    } else if (!isValid) {
+      (importe && parseFloat(importe) > 0 ? controls[1] : importeRef.current)?.focus();
+    }
+  }
+
   return (
     <Page>
       {voiceSupported && (
@@ -350,7 +366,7 @@ export default function AddExpensePage() {
       )}
 
       <Card>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} onKeyDown={handleFormKeyDown}>
 
           {/* Importe — campo principal, destacado */}
           <Field>
@@ -359,6 +375,7 @@ export default function AddExpensePage() {
               <Currency>$</Currency>
               <AmountInput
                 ref={importeRef}
+                autoFocus={IS_DESKTOP}
                 type="number"
                 inputMode="decimal"
                 placeholder="0"

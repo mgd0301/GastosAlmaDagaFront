@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { ThemeProvider } from 'styled-components';
 import { theme } from './styles/theme';
@@ -12,6 +12,10 @@ import ConfigPage from './pages/ConfigPage';
 import StatsPage from './pages/StatsPage';
 import BottomNav from './components/BottomNav';
 import Header from './components/Header';
+import { IS_DESKTOP } from './utils/device';
+
+// Atajos de teclado (solo PC): F1 Gastos, + Agregar, F2 Stats
+const SHORTCUTS = { F1: 'list', '+': 'add', F2: 'stats' };
 
 const spin = keyframes`
   to { transform: rotate(360deg); }
@@ -68,6 +72,37 @@ const RetryBtn = styled.button`
 function AppContent() {
   const { currentUser, loading, error, loadingData, refresh } = useApp();
   const [page, setPage] = useState('list');
+  const history = useRef([]);   // pantallas anteriores, para volver con Esc
+
+  const navigate = useCallback((next) => {
+    if (page === next) return;
+    history.current.push(page);
+    setPage(next);
+  }, [page]);
+
+  useEffect(() => {
+    if (!IS_DESKTOP || !currentUser) return;
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        if (history.current.length === 0) return;
+        e.preventDefault();
+        setPage(history.current.pop());
+        return;
+      }
+
+      const target = SHORTCUTS[e.key];
+      if (!target || e.ctrlKey || e.altKey || e.metaKey) return;
+      // El "+" se puede escribir en la nota: no robarlo mientras se tipea texto
+      const el = document.activeElement;
+      if (e.key === '+' && (el?.tagName === 'TEXTAREA' || (el?.tagName === 'INPUT' && el.type === 'text'))) return;
+      e.preventDefault();
+      navigate(target);
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentUser, navigate]);
 
   if (loading) {
     return (
@@ -96,7 +131,7 @@ function AppContent() {
       {page === 'stats'   && <StatsPage />}
       {page === 'config'  && <ConfigPage />}
       {page === 'profile' && <ProfilePage />}
-      <BottomNav active={page} onChange={setPage} />
+      <BottomNav active={page} onChange={navigate} />
     </>
   );
 }
